@@ -151,9 +151,7 @@
       },
     },
 
-    getEnv(key) {
-      return undefined;
-    },
+    backendPort: undefined,
     platform: navigator.platform,
   };
 

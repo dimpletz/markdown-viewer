@@ -5,6 +5,65 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-09
+
+### Breaking changes
+- **Python 3.9 and 3.10 are no longer supported.** The minimum is now **Python 3.11.5** (supported range `>=3.11.5,<3.15`). `pip install` refuses older interpreters. 3.11.5 is required because the patched `soupsieve` releases need it.
+- **Desktop (Electron) launch and authentication changed.** The desktop window now authenticates to the backend with a per-launch token that only the launcher can share. Start it with `python -m markdown_viewer --desktop [file]`. Starting the backend and `npm start` separately no longer gives full rendering: the backend refuses the requests and the app shows a "Limited preview" warning.
+- **Node.js 22.12 or newer is required** for the desktop app (Electron 45), and the Electron binary is no longer fetched at `npm install` time (`npm start` fetches it on first launch, checksum-verified).
+- **Renderer API:** `window.electronAPI.getEnv()` was removed. Only `window.electronAPI.backendPort` is exposed. Custom renderer code that read other environment variables must be changed.
+- **Content-Security-Policy:** the bundled renderer no longer allows `'unsafe-eval'`. Custom renderer scripts that use `eval` or `new Function` stop working.
+- **Pillow and urllib3 are no longer dependencies** of the package. Code that relied on them being installed transitively must declare them itself.
+- **The root `package.json` was removed.** `markdown_viewer/electron/package.json` and its lock file are the only Node manifest.
+
+### Added
+- `python -m markdown_viewer --desktop` launcher, which starts the backend and Electron with a shared 256-bit per-launch token (`markdown_viewer/desktop_auth.py`).
+- Visible **"Limited preview"** banner and status message when the backend cannot render a document, replacing the previous silent fallback to the client-side renderer.
+- Encoding-safe console output (`markdown_viewer.utils.console.safe_print`) with ASCII fallbacks for legacy Windows code pages.
+- Tracked `markdown_viewer/electron/package-lock.json`, a vendored-asset manifest with SHA-256 hashes (`VENDOR_MANIFEST.json`) and `scripts/sync_renderer_vendor.py --check` / `--only` / `--adopt`.
+- Automated validation (GitHub Actions): a pull-request matrix, a manual Windows/Linux/macOS x Python 3.11-3.14 matrix, a Windows desktop job that launches the real Electron app and the packaged build, and release-artefact validation. Installed-CLI smoke tests run under code pages 437, 850 and 1252.
+- A security-advisory gate that fails on any shipped-JavaScript advisory that is not recorded, with its exposure analysis, in `scripts/accepted_advisories.json`.
+- Documentation: `docs/CI.md`, `docs/console-encoding.md`, `docs/dependency-governance.md`, and upgrade notes in `docs/INSTALLATION.md`.
+
+### Fixed
+- **Windows console encoding:** `mdview` no longer exits with code 2 after a successful render when the console cannot encode characters such as the check-mark emoji (for example CP1252, CP437 or ASCII output).
+- **Log encoding:** the log file is written as UTF-8. An existing legacy-encoded log is preserved as `.legacy` and a fallback `logs/markdown_viewer.utf8.log` is used if it cannot be moved.
+- **Desktop CSRF failure:** backend requests from the desktop window no longer fail with HTTP 400, so Mermaid, subscript/superscript, server-side Markdown extensions and PDF/Word export work in the desktop app.
+- **Sandboxed preload:** the preload no longer depends on Node modules (`path`, `fs`, `Buffer`, `clipboard`, `shell`) that are unavailable under `sandbox: true`. Path helpers are pure JavaScript; clipboard and external links go through validated IPC.
+- **Renderer start-up under a no-eval policy:** the legacy-browser check no longer uses `new Function`.
+- The desktop About dialog now shows the real application version.
+
+### Security
+- **Electron 28.3.3 -> 45.6.1** (28.3.3 carried 45 published advisories; 45.6.1 has none).
+- **electron-builder 24 -> 26.18.1**, clearing the critical and most high build-chain advisories.
+- **DOMPurify 3.5.1, Mermaid 11.17.2 (was 11.14.0), Axios 1.22.0 (was 1.8.4)**, Werkzeug `>=3.1.9`, pymdown-extensions `>=11.0.1` (ReDoS fix), and a patched `soupsieve`.
+- **Desktop authentication:** constant-time validated per-launch token, never exposed to the renderer, URLs or logs; browser-mode CSRF is unchanged.
+- **IPC sender validation:** every IPC handler accepts only the bundled renderer's top frame; inputs are validated.
+- **Navigation restrictions:** new windows are denied, navigation away from the bundled UI is blocked, and only `http`, `https` and `mailto` links open in the system browser.
+- **Environment access:** the renderer can no longer read arbitrary environment variables.
+- **CSP hardening:** `'unsafe-eval'` removed from the renderer policy.
+- `nodeIntegration: false`, `contextIsolation: true` and `sandbox: true` are unchanged.
+
+### Changed
+- Python dependency floors and lock file refreshed for the new Python minimum; development tooling raised (`black >=26.3.1`).
+- Dependency versions are now verified for consistency across `pyproject.toml`, the npm lock file and the vendored assets.
+- Project-owned version declarations (Python package, Electron package and lock, desktop About dialog) are synchronised and checked by a test.
+- Author attribution corrected: Ofelia B Webb is the sole author in all project documents and metadata.
+
+### Removed
+- Python 3.9 and 3.10 support; Pillow and urllib3 as direct dependencies; the root `package.json`; the `getEnv` renderer API; `'unsafe-eval'` from the renderer CSP.
+
+### Known limitations
+- **Desktop file-opening race:** a file passed on the command line may be sent before the renderer is ready and not open (pre-existing, deferred). Use File > Open.
+- **Package size:** the packaged desktop app bundles the whole `node_modules` tree (about 140 MB); size optimisation is deferred.
+- **Accepted security advisories** (reasons, exposure and mitigations in `scripts/accepted_advisories.json` and `docs/dependency-governance.md`):
+  - KaTeX GHSA-238p-pmpm-9mq7 (low), including the KaTeX copy inside Mermaid.
+  - Seven DOMPurify advisories in the DOMPurify 3.4.12 bundled inside Mermaid, none reachable because Mermaid never enables the affected options. Moving to Mermaid 12 is deferred.
+  - Build-time `tar` (7.5.x, high) and other electron-builder dependencies: not shipped, used only to build; a transitive major upgrade was not forced.
+- **Test coverage:** combined line and branch coverage is 88% against the 90% project target. This is a documented release exception; `word_exporter.py` is the lowest-covered module (about 74%).
+- **Platforms:** desktop validation is Windows only. Linux and macOS desktop builds and macOS in general are not validated by this release's own testing; the Windows installer is unsigned.
+- The Flask response-header Content-Security-Policy for browser mode still lists `'unsafe-eval'` and `'unsafe-inline'` for scripts (unchanged from earlier releases).
+
 ## [1.3.7] - 2026-05-04
 
 ### Added

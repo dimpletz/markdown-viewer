@@ -1,17 +1,20 @@
-﻿"""
+"""
 Flask application factory and configuration.
 """
 
+import codecs
 import os
 import pathlib
 import logging
+import time
 from logging.handlers import RotatingFileHandler
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, NamedTuple
 import uuid
 
 from flask import Flask, g, jsonify, request, send_from_directory, Blueprint, make_response
 from flask_cors import CORS
-from flask_wtf.csrf import CSRFProtect
+
+from .desktop_auth import DesktopCSRFProtect
 
 
 # Configuration classes
@@ -55,15 +58,120 @@ config_by_name = {
     "default": ProductionConfig,
 }
 
+LOG_FILE = "logs/markdown_viewer.log"
+FALLBACK_LOG_FILE = "logs/markdown_viewer.utf8.log"
+_LOG_READ_CHUNK = 1024 * 1024
+_MAX_ARCHIVE_ATTEMPTS = 1000
+_LOCK_RETRIES = 3
+_LOCK_RETRY_DELAY = 0.05  # seconds
+
+
+class LogDestination(NamedTuple):
+    """Where file logging should go (``path`` is None when no safe destination exists)."""
+
+    path: Optional[str]
+    archived: Optional[str] = None
+    notice: Optional[str] = None
+
+
+def _utf8_state(path: str) -> Optional[bool]:
+    """True if *path* is missing or entirely valid UTF-8, False if not, None if unreadable."""
+    if not os.path.isfile(path):
+        return True
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    try:
+        with open(path, "rb") as handle:
+            while chunk := handle.read(_LOG_READ_CHUNK):
+                decoder.decode(chunk)
+        decoder.decode(b"", final=True)
+    except UnicodeDecodeError:
+        return False
+    except OSError:
+        return None
+    return True
+
+
+def _rename_without_overwrite(source: str, target: str) -> None:
+    """Rename *source* to *target*, raising FileExistsError instead of replacing *target*."""
+    if os.name == "nt":
+        os.rename(source, target)  # refuses to replace; also fails while the file is in use
+        return
+    os.link(source, target)  # atomic and fails if *target* exists (os.rename would replace it)
+    try:
+        os.unlink(source)
+    except OSError:
+        os.unlink(target)  # roll back so no duplicate copy is left behind
+        raise
+
+
+def archive_legacy_log(path: str) -> Optional[str]:
+    """Move a non-UTF-8 log aside so new UTF-8 entries never mix with it.
+
+    Releases before the UTF-8 fix opened the log with the locale encoding (e.g. CP1252),
+    so the file may hold bytes that are not valid UTF-8. The bytes are never converted
+    or deleted; the file is renamed to ``<name>.legacy[-N]``, which is outside the
+    ``<name>.1`` .. ``<name>.N`` rotation pattern and therefore never pruned. An existing
+    archive is never overwritten, even when two processes start at the same time.
+
+    Returns the archive path, or None if the file could not be archived.
+    """
+    for attempt in range(1, _MAX_ARCHIVE_ATTEMPTS + 1):
+        archive = f"{path}.legacy" if attempt == 1 else f"{path}.legacy-{attempt}"
+        for retry in range(_LOCK_RETRIES + 1):
+            try:
+                _rename_without_overwrite(path, archive)
+            except FileExistsError:
+                break  # try the next archive name
+            except PermissionError:  # Windows: briefly held open by another starting process
+                if retry < _LOCK_RETRIES:
+                    time.sleep(_LOCK_RETRY_DELAY)
+                    continue
+                return None
+            except OSError:  # unsupported filesystem, or another process moved it first
+                return None
+            return archive
+    return None
+
+
+def choose_log_destination(
+    path: str = LOG_FILE, fallback: str = FALLBACK_LOG_FILE
+) -> LogDestination:
+    """Pick a log file that is safe to append UTF-8 to, without ever touching legacy bytes.
+
+    1. *path* is missing, empty or valid UTF-8: use it.
+    2. *path* is legacy-encoded: archive it, then use a fresh *path*.
+    3. It cannot be archived (e.g. locked): use the single fixed *fallback* file.
+    4. The fallback is unusable as well: no file logging (the application still starts).
+    """
+    state = _utf8_state(path)
+    archived = archive_legacy_log(path) if state is False else None
+    if state is True or archived or _utf8_state(path) is True:  # last check: another process won
+        return LogDestination(path, archived)
+
+    if _utf8_state(fallback) is True:
+        notice = f"{path} is not UTF-8 and could not be archived; logging to {fallback} instead"
+        return LogDestination(fallback, notice=notice)
+    return LogDestination(None, notice=f"No UTF-8-safe log file available ({path}, {fallback})")
+
 
 def configure_logging(app: Flask) -> None:
     """Configure application logging."""
     if not app.debug:
         if not os.path.exists("logs"):
             os.mkdir("logs")
-        file_handler = RotatingFileHandler(
-            "logs/markdown_viewer.log", maxBytes=10485760, backupCount=10
-        )
+        destination = choose_log_destination()
+        if destination.path is None:
+            app.logger.warning(destination.notice)
+            return
+        try:
+            file_handler = RotatingFileHandler(
+                destination.path, maxBytes=10485760, backupCount=10, encoding="utf-8"
+            )
+        except OSError as exc:
+            if destination.path == LOG_FILE:
+                raise  # unchanged behaviour: an unusable main log location is a startup error
+            app.logger.warning("File logging disabled, cannot open %s: %s", destination.path, exc)
+            return
         file_handler.setFormatter(
             logging.Formatter(
                 "%(asctime)s %(levelname)s [%(name)s] [%(pathname)s:%(lineno)d] %(message)s"
@@ -77,6 +185,12 @@ def configure_logging(app: Flask) -> None:
         pkg_logger.addHandler(file_handler)
         pkg_logger.setLevel(logging.INFO)
         app.logger.info("Markdown Viewer startup")
+        if destination.archived:
+            app.logger.info(
+                "Previous non-UTF-8 log preserved unchanged as %s", destination.archived
+            )
+        if destination.notice:
+            app.logger.warning(destination.notice)
 
 
 def create_app(config: Optional[Dict[str, Any]] = None) -> Flask:  # pylint: disable=too-many-locals
@@ -141,7 +255,7 @@ def create_app(config: Optional[Dict[str, Any]] = None) -> Flask:  # pylint: dis
     )
 
     # Enable CSRF protection
-    csrf = CSRFProtect()
+    csrf = DesktopCSRFProtect()
     csrf.init_app(app)
 
     # Ensure required temp directory exists

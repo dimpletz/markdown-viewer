@@ -1,0 +1,27 @@
+name: Full compatibility matrix
+
+# Manual, pre-release validation: Windows, Linux and macOS across Python 3.11-3.14 (12 combinations).
+# It never publishes or deploys anything.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  matrix:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    uses: ./.github/workflows/validate.yml
+    with:
+      os: ${{ matrix.os }}
+      python: ${{ matrix.python }}

@@ -3,9 +3,13 @@
  * Uses electronAPI exposed through preload.js for security
  */
 
+const LIMITED_PREVIEW_STATUS =
+  "Limited preview: the backend could not render this document";
+
 class MarkdownViewerApp {
   constructor() {
     this.currentFile = null;
+    this.renderDegraded = false;
     this.currentMarkdown = "";
     this.currentHTML = "";
 
@@ -189,7 +193,7 @@ class MarkdownViewerApp {
           await this.renderMarkdown();
         }
 
-        this.setStatus("File loaded successfully");
+        this.setLoadedStatus();
         this.filePath.textContent = filePath;
         this.welcome.style.display = "none";
         this.preview.style.display = "block";
@@ -225,7 +229,7 @@ class MarkdownViewerApp {
 
         await this.renderMarkdown();
 
-        this.setStatus("File loaded successfully");
+        this.setLoadedStatus();
         this.filePath.textContent = filePath;
 
         // Hide welcome, show preview
@@ -294,10 +298,7 @@ class MarkdownViewerApp {
    * http://localhost:PORT/api/image URLs that the browser can actually load.
    */
   _absolutizeImageUrls(html) {
-    const backendUrl =
-      (window.MarkdownViewerAPI.getBackendUrl &&
-        window.MarkdownViewerAPI.getBackendUrl()) ||
-      `http://localhost:${window.electronAPI?.getEnv("BACKEND_PORT") || 5000}`;
+    const backendUrl = window.MarkdownViewerAPI.getBackendUrl();
     return html.replace(
       /src="(\/api\/image\?[^"]*)"/g,
       `src="${backendUrl}$1"`,
@@ -347,6 +348,7 @@ class MarkdownViewerApp {
 
       // Use the backend for full-featured rendering (TOC, emojis, diagrams, math)
       let html;
+      let backendFailure = null;
       try {
         // Pass the directory of the current file so the backend can resolve relative image paths
         const basePath = this.currentFile
@@ -358,13 +360,17 @@ class MarkdownViewerApp {
         );
         html = result.html || "";
       } catch (apiError) {
-        // Fallback to client-side renderer if backend is unavailable
+        // The client-side renderer keeps the document readable, but it lacks the server-side
+        // features, so the failure is reported to the user instead of being hidden.
         console.warn(
           "Backend render failed, falling back to client-side:",
           apiError,
         );
+        backendFailure = apiError;
         html = await window.MarkdownRenderer.render(this.currentMarkdown);
       }
+      this.renderDegraded = Boolean(backendFailure);
+      this.showRenderWarning(backendFailure);
 
       // SECURITY: Sanitize HTML — allow class/id attrs needed for TOC anchors and diagrams.
       // Backend produces /api/image?path=... URLs for images (relative, pass DOMPurify).
@@ -384,8 +390,11 @@ class MarkdownViewerApp {
       // Render math
       window.MarkdownRenderer.renderMath(this.preview);
 
-      this.setStatus("Render complete");
-      return true;
+      if (backendFailure) {
+        this.setStatus(LIMITED_PREVIEW_STATUS, "error");
+      } else {
+        this.setStatus("Render complete");
+      }
     } catch (error) {
       console.error("Error rendering markdown:", error);
       this.setStatus(`Render error: ${error.message}`, "error");
@@ -394,6 +403,37 @@ class MarkdownViewerApp {
     } finally {
       this.hideLoading();
     }
+  }
+
+  /** Status after a file was opened: never reports success for a degraded preview. */
+  setLoadedStatus() {
+    if (this.renderDegraded) {
+      this.setStatus(LIMITED_PREVIEW_STATUS, "error");
+    } else {
+      this.setStatus("File loaded successfully");
+    }
+  }
+
+  /**
+   * Show (or clear) the banner that tells the user the backend render failed and the preview
+   * is the limited client-side one (no diagrams, sub/superscript or server extensions).
+   */
+  showRenderWarning(failure) {
+    const banner = document.getElementById("render-warning");
+    if (!banner) return;
+    if (!failure) {
+      banner.hidden = true;
+      banner.textContent = "";
+      return;
+    }
+    const status = failure.response?.status;
+    const reason = status
+      ? `the backend rejected the request (HTTP ${status})`
+      : "the backend could not be reached";
+    banner.textContent =
+      `Limited preview: ${reason}. Diagrams, subscript/superscript and other ` +
+      "server-side Markdown features are not rendered, and PDF/Word export may fail.";
+    banner.hidden = false;
   }
 
   async refreshPreview() {

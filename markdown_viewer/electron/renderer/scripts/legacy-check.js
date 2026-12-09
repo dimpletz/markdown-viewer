@@ -1,13 +1,20 @@
 /**
  * Legacy browser check.
- * Detect if the browser supports ES6 arrow functions, which is our baseline.
- * If not, display a friendly error message instead of a broken page.
+ * Detect browsers that lack the ES6 runtime features our baseline needs and show a friendly
+ * message instead of a broken page. Feature detection is used rather than compiling a probe
+ * with `new Function`, which the Content-Security-Policy (no 'unsafe-eval') forbids.
  */
 (function () {
   "use strict";
-  try {
-    new Function("() => {}")();
-  } catch (e) {
+  const supportsBaseline =
+    typeof Symbol === "function" &&
+    typeof Promise === "function" &&
+    typeof Map === "function" &&
+    typeof Set === "function" &&
+    typeof Object.assign === "function" &&
+    typeof Array.from === "function" &&
+    typeof String.prototype.includes === "function";
+  if (!supportsBaseline) {
     document.addEventListener("DOMContentLoaded", function () {
       document.body.style.cssText =
         "margin:0;font-family:sans-serif;background:#fff";

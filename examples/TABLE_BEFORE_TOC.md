@@ -6,7 +6,7 @@
 |----------|-------|
 | Document Type | Technical Specification |
 | Version | 1.0.0 |
-| Author | Markdown Viewer Team |
+| Author | Ofelia B Webb |
 | Last Updated | May 4, 2026 |
 | Status | Active |
 

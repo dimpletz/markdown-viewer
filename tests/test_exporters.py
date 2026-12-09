@@ -49,6 +49,7 @@ def test_pdf_export(sample_html):
         assert os.path.exists(output_path)
         assert os.path.getsize(output_path) > 0
     finally:
+        exporter.close()
         if os.path.exists(output_path):
             os.unlink(output_path)
 

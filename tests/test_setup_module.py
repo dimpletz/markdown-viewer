@@ -2,7 +2,20 @@
 
 # pylint: disable=import-outside-toplevel
 import subprocess
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
+
+import pytest
+
+
+class _FakeVersion(tuple):
+    """Stand-in for sys.version_info: comparable like a tuple, with named fields."""
+
+    def __new__(cls, major, minor, micro):
+        return super().__new__(cls, (major, minor, micro))
+
+    major = property(lambda self: self[0])
+    minor = property(lambda self: self[1])
+    micro = property(lambda self: self[2])
 
 
 def test_print_step(capsys):
@@ -107,22 +120,42 @@ def test_main_python_version_check(capsys):
 
 
 def test_main_python_too_old(capsys):
-    """setup.main() prints an error when Python < 3.8."""
+    """setup.main() prints an error when Python < 3.11.5."""
     from markdown_viewer.setup import main
 
-    fake_version = MagicMock()
-    fake_version.major = 2
-    fake_version.minor = 7
-    fake_version.micro = 18
     with (
         patch("markdown_viewer.setup.run_command", return_value=True),
-        patch("markdown_viewer.setup.sys.version_info", fake_version),
+        patch("markdown_viewer.setup.sys.version_info", _FakeVersion(2, 7, 18)),
     ):
         result = main()
 
     captured = capsys.readouterr()
-    assert "Python 3.9 or higher is required" in captured.out
+    assert "Python 3.11.5 or higher is required" in captured.out
     assert isinstance(result, int)  # function still completes
+
+
+@pytest.mark.parametrize("version", [(3, 11, 4), (3, 10, 14), (3, 9, 0)])
+def test_main_rejects_python_older_than_the_minimum_patch_release(capsys, version):
+    from markdown_viewer.setup import main
+
+    with (
+        patch("markdown_viewer.setup.run_command", return_value=True),
+        patch("markdown_viewer.setup.sys.version_info", _FakeVersion(*version)),
+    ):
+        main()
+    assert "Python 3.11.5 or higher is required" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("version", [(3, 11, 5), (3, 12, 0), (3, 14, 3)])
+def test_main_accepts_the_minimum_patch_release_and_newer(capsys, version):
+    from markdown_viewer.setup import main
+
+    with (
+        patch("markdown_viewer.setup.run_command", return_value=True),
+        patch("markdown_viewer.setup.sys.version_info", _FakeVersion(*version)),
+    ):
+        main()
+    assert "Python version is compatible" in capsys.readouterr().out
 
 
 def test_main_electron_dir_found_npm_succeeds(capsys, tmp_path):

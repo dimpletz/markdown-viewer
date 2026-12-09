@@ -3,12 +3,12 @@
 ## Prerequisites
 
 ### Python Requirements
-- Python 3.9 or higher
+- Python 3.11.5 or higher (3.11.5 - 3.14)
 - Poetry (recommended) or pip
 
 ### Node.js Requirements (for GUI)
-- Node.js 16 or higher
-- npm 7 or higher
+- Node.js 22.12 or higher (required by Electron 45)
+- npm 10 or higher
 
 ### System Requirements (for PDF Export)
 - Windows: No additional requirements
@@ -71,6 +71,16 @@ poetry run mdview README.md
 poetry shell
 mdview README.md
 ```
+
+To use the Electron desktop window instead of the browser, start it through the launcher so the
+backend and the app share a per-launch authentication token (Node.js 22.12 or newer is required):
+
+```bash
+python -m markdown_viewer --desktop README.md
+```
+
+Starting the backend and `npm start` separately works only in a limited mode: without the shared token
+the backend refuses the desktop's requests and the app shows a "Limited preview" warning.
 
 ### Method 2: Using pip
 

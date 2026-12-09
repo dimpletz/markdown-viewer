@@ -1,9 +1,68 @@
 /**
  * Preload script for Electron with context isolation
  * Exposes safe IPC methods to renderer process
+ *
+ * This script runs in a sandboxed preload context (sandbox: true), where `require` only
+ * provides the `electron` module (plus events/timers/url). Anything that needs Node.js
+ * (clipboard, shell, file system) therefore goes through the whitelisted, validated IPC
+ * channels handled in main.js instead of being required here.
  */
 
 const { contextBridge, ipcRenderer } = require("electron");
+
+const SEP = process.platform === "win32" ? "\\" : "/";
+
+// Pure-JS path helpers (the Node `path` module is not available in a sandboxed preload).
+// Both separators are accepted so Windows paths work regardless of the host platform.
+function lastSeparator(p) {
+  return Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
+}
+
+function trimTrailingSeparators(p) {
+  let end = p.length;
+  while (end > 1 && (p[end - 1] === "/" || p[end - 1] === "\\")) end -= 1;
+  return p.slice(0, end);
+}
+
+function basename(p, ext) {
+  const trimmed = trimTrailingSeparators(String(p));
+  let base = trimmed.slice(lastSeparator(trimmed) + 1);
+  if (ext && base.endsWith(ext) && base !== ext) base = base.slice(0, -ext.length);
+  return base;
+}
+
+function dirname(p) {
+  const trimmed = trimTrailingSeparators(String(p));
+  const index = lastSeparator(trimmed);
+  if (index < 0) return ".";
+  if (index === 0) return trimmed[0];
+  const dir = trimmed.slice(0, index);
+  return /^[A-Za-z]:$/.test(dir) ? dir + trimmed[index] : dir;
+}
+
+function extname(p) {
+  const base = basename(p);
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(dot) : "";
+}
+
+function join(...parts) {
+  return parts
+    .filter((part) => part !== "")
+    .join(SEP)
+    .replace(/[\\/]+/g, SEP);
+}
+
+const ALLOWED_EXTERNAL_PROTOCOLS = ["http:", "https:", "mailto:"];
+
+// The one configuration value the renderer needs. Validated so nothing but a port number can
+// ever reach the URLs the renderer builds from it.
+function readBackendPort() {
+  const port = Number.parseInt(process.env.BACKEND_PORT || "5000", 10);
+  return Number.isInteger(port) && port > 0 && port < 65536 ? port : 5000;
+}
+
+const BACKEND_PORT = readBackendPort();
 
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
@@ -43,31 +102,23 @@ contextBridge.exposeInMainWorld("electronAPI", {
     throw new Error(`Invalid event channel: ${channel}`);
   },
 
-  // Utilities
-  getEnv: (key) => process.env[key],
+  // Utilities. Only the backend port is exposed: arbitrary environment access (and with it any
+  // credential or token in the environment) is deliberately not available to the renderer.
+  backendPort: BACKEND_PORT,
   platform: process.platform,
 
-  // Clipboard access (safe)
+  // Clipboard access (text only; performed by the main process)
   clipboard: {
-    writeText: (text) => {
-      const { clipboard } = require("electron");
-      clipboard.writeText(text);
-    },
+    writeText: (text) => ipcRenderer.invoke("write-clipboard", String(text)),
   },
 
-  // Shell operations (safe subset)
+  // Shell operations (safe subset; protocol is validated here and again in main.js)
   shell: {
     openExternal: (url) => {
-      // Validate URL before opening
       try {
         const urlObj = new URL(url);
-        if (
-          urlObj.protocol === "http:" ||
-          urlObj.protocol === "https:" ||
-          urlObj.protocol === "mailto:"
-        ) {
-          const { shell } = require("electron");
-          return shell.openExternal(url);
+        if (ALLOWED_EXTERNAL_PROTOCOLS.includes(urlObj.protocol)) {
+          return ipcRenderer.invoke("open-external", urlObj.href);
         }
         throw new Error("Invalid protocol");
       } catch (e) {
@@ -78,20 +129,5 @@ contextBridge.exposeInMainWorld("electronAPI", {
   },
 });
 
-// Expose Node.js path utilities (safe)
-contextBridge.exposeInMainWorld("path", {
-  basename: (p, ext) => require("path").basename(p, ext),
-  dirname: (p) => require("path").dirname(p),
-  extname: (p) => require("path").extname(p),
-  join: (...args) => require("path").join(...args),
-});
-
-// Expose safe fs utilities (read-only; file writes go through validated IPC)
-contextBridge.exposeInMainWorld("fs", {
-  existsSync: (p) => require("fs").existsSync(p),
-});
-
-// Expose Buffer for binary data handling
-contextBridge.exposeInMainWorld("Buffer", {
-  from: (data) => Buffer.from(data),
-});
+// Path utilities (pure JavaScript, no Node.js access)
+contextBridge.exposeInMainWorld("path", { basename, dirname, extname, join });

@@ -8,8 +8,8 @@
 // back to the origin of the page that Flask is serving.  This is always correct
 // regardless of which port the server started on (5000, 5001, …).
 const BACKEND_URL = (() => {
-  const envPort = window.electronAPI?.getEnv?.("BACKEND_PORT");
-  if (envPort) return `http://localhost:${envPort}`;
+  const port = window.electronAPI?.backendPort;
+  if (port) return `http://localhost:${port}`;
   return window.location.origin;
 })();
 

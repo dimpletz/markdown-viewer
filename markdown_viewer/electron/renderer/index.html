@@ -6,7 +6,7 @@
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; 
-                 script-src 'self' 'unsafe-eval'; 
+                 script-src 'self'; 
                  style-src 'self' 'unsafe-inline'; 
                    img-src 'self' data: file: https: http://localhost:* http://127.0.0.1:*; 
                  font-src 'self';
@@ -202,6 +202,7 @@
             </div>
           </div>
 
+          <div id="render-warning" class="render-warning" role="alert" hidden></div>
           <div id="preview" class="markdown-preview" style="display: none">
             <!-- Rendered markdown content will appear here -->
           </div>

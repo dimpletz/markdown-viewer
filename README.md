@@ -4,7 +4,7 @@
 
 **View, export, and translate markdown files — straight from the terminal**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Python](https://img.shields.io/badge/Python-3.9%2B-blue)](https://www.python.org/) [![PyPI](https://img.shields.io/badge/PyPI-markdown--viewer--app-orange)](https://pypi.org/project/markdown-viewer-app/) [![Security](https://img.shields.io/badge/Security-Hardened-green)](SECURITY.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Python](https://img.shields.io/badge/Python-3.11.5%E2%80%933.14-blue)](https://www.python.org/) [![PyPI](https://img.shields.io/badge/PyPI-markdown--viewer--app-orange)](https://pypi.org/project/markdown-viewer-app/) [![Security](https://img.shields.io/badge/Security-Hardened-green)](SECURITY.md)
 
 </div>
 
@@ -15,6 +15,8 @@ Open any markdown file in a full browser UI with one command. Supports PDF and W
 ---
 
 ## 📦 Installation
+
+**Requirements:** Python **3.11.5 or newer** (3.11.5 – 3.14 are supported). Python 3.9 and 3.10 are no longer supported as of 2.0.0. The optional desktop window also needs Node.js 22.12 or newer.
 
 ### Quick Install (For Technical Users)
 
@@ -29,7 +31,7 @@ playwright install chromium
 
 **Step 1: Install Python (if you don't have it)**
 
-1. Go to [python.org/downloads](https://www.python.org/downloads/) and download Python 3.9 or newer
+1. Go to [python.org/downloads](https://www.python.org/downloads/) and download Python 3.11.5 or newer (3.12, 3.13 and 3.14 also work)
 2. Run the installer — **check the box** "Add Python to PATH" before clicking Install
 3. Verify by opening Terminal (Mac/Linux) or Command Prompt (Windows) and typing: `python --version`
 
@@ -205,6 +207,29 @@ mdview README.md -o output.html
 # --- Version ---
 mdview --version
 ```
+
+---
+
+## 🖥️ Desktop App (Electron)
+
+The browser UI is the default. An optional Electron desktop window is available from a source checkout (it is not started by `mdview`). It needs Node.js 22.12 or newer:
+
+```bash
+cd markdown_viewer/electron
+npm ci
+cd ../..
+python -m markdown_viewer --desktop path/to/file.md
+```
+
+`--desktop` starts the backend and the desktop window together and gives them a shared, random per-launch token, which is what lets the window use the backend for Mermaid, subscript/superscript, other server-side extensions and PDF/Word export. If you start the backend and `npm start` yourself, the backend refuses the window's requests and the app shows a **"Limited preview"** banner instead of silently showing a reduced render. Use `--browser` (default) or `mdview` for the browser UI.
+
+## ⬆️ Upgrading to 2.0.0
+
+- Upgrade Python first: 2.0.0 requires **3.11.5 or newer**. On older interpreters `pip install --upgrade` keeps the previous release.
+- Pillow and urllib3 are no longer installed with the package; add them yourself if your own code imports them.
+- Desktop users: use `python -m markdown_viewer --desktop`, run `npm ci` in `markdown_viewer/electron`, and install Node.js 22.12+. The renderer's `getEnv()` was removed and its policy no longer allows `eval`.
+- There is no root `package.json` any more; use `markdown_viewer/electron/package.json`.
+- See [CHANGELOG.md](CHANGELOG.md) for the full list and known limitations.
 
 ---
 ## ✨ Features
@@ -612,6 +637,18 @@ mdview yourfile.md --port 8080
 ```
 
 Safe ports: 5001, 8000, 8080, 3000, 9000
+
+### "Strange characters or a `.legacy` file in the `logs` folder"
+
+Log files (`logs/markdown_viewer.log`) are always written as UTF-8. Older versions used the
+system code page, so a log from an older version can contain bytes that are not valid UTF-8. When
+the server starts, such a file is **renamed unchanged** to `markdown_viewer.log.legacy` (or
+`.legacy-2`, ...) and a fresh UTF-8 log is started. The `.legacy` file is never deleted or
+converted; open it with your old system encoding (for example Windows-1252) or delete it yourself.
+
+If the old log cannot be renamed (for example another process still has it open), new entries go
+to `logs/markdown_viewer.utf8.log` instead and the old file is left untouched. The next start
+archives it normally once it is no longer in use.
 
 ### Still having issues?
 

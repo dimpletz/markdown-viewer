@@ -1,0 +1,113 @@
+{
+  "_comment": "Advisories for SHIPPED JavaScript that were reviewed and consciously accepted. Anything not listed here fails scripts/ci_baseline_compare.py, even if the base commit already had it. Every entry needs the affected/patched ranges, the authoritative source, the exposure analysis and the mitigating controls; remove an entry as soon as the component is upgraded past the fix. Re-verify the exposure statements whenever Mermaid, KaTeX or the renderer's sanitiser configuration changes (tests/test_vendor_consistency.py checks the premises).",
+  "accepted": [
+    {
+      "component": "katex",
+      "id": "GHSA-238p-pmpm-9mq7",
+      "severity": "Low",
+      "affected": ">= 0.11.0, < 0.18.2",
+      "patched": "0.18.2",
+      "source": "https://github.com/advisories/GHSA-238p-pmpm-9mq7",
+      "reviewed": "2026-12-09",
+      "exposure": "Prototype pollution that already exists in the page could switch on KaTeX's `trust` option. The renderer calls renderMathInElement without `trust` (default false) on DOMPurify-sanitised HTML, and no prototype-pollution primitive is known in the renderer.",
+      "mitigations": "`trust` is never enabled; the page CSP (script-src 'self', no unsafe-eval/unsafe-inline) blocks javascript: URLs and inline handlers that `\\href` could otherwise produce; navigation and window.open are restricted in main.js; all HTML is sanitised with DOMPurify 3.5.1.",
+      "reason": "Low severity, needs a separate pollution primitive, and the capability it unlocks is blocked by the CSP. The fix is KaTeX 0.18.x (a new minor line with CSS/font changes), disproportionate for this risk. Revisit on the next KaTeX upgrade."
+    },
+    {
+      "component": "katex (embedded in mermaid)",
+      "id": "GHSA-238p-pmpm-9mq7",
+      "severity": "Low",
+      "affected": ">= 0.11.0, < 0.18.2 (bundled 0.16.47)",
+      "patched": "0.18.2",
+      "source": "https://github.com/advisories/GHSA-238p-pmpm-9mq7",
+      "reviewed": "2026-12-09",
+      "exposure": "Mermaid renders math with katex.renderToString({throwOnError, displayMode, output}); it never sets `trust`, so the trust restrictions the advisory bypasses are not in use. Same prerequisite (existing prototype pollution) as above.",
+      "mitigations": "Same as the standalone KaTeX entry; Mermaid additionally runs with securityLevel 'antiscript'.",
+      "reason": "Fixed only by a Mermaid release that bundles KaTeX 0.18 (Mermaid 12.x), a major upgrade out of scope for this phase."
+    },
+    {
+      "component": "dompurify (embedded in mermaid)",
+      "id": "GHSA-55q2-fjhq-7xh7",
+      "severity": "Moderate",
+      "affected": "<= 3.4.12 (bundled 3.4.12)",
+      "patched": "3.4.13",
+      "source": "https://github.com/advisories/GHSA-55q2-fjhq-7xh7",
+      "reviewed": "2026-12-09",
+      "exposure": "Requires the IN_PLACE option. Mermaid's two sanitize() calls pass only {FORBID_TAGS} and {ADD_TAGS, ADD_ATTR, HTML_INTEGRATION_POINTS}; the string IN_PLACE occurs once, inside DOMPurify's own option parsing.",
+      "mitigations": "The application sanitises all content with its own DOMPurify 3.5.1 before Mermaid sees it; CSP blocks inline handlers; hostile-diagram tests run against the shipped bundle.",
+      "reason": "Not reachable: the vulnerable option is never enabled. Fixed when Mermaid bundles DOMPurify >= 3.4.18."
+    },
+    {
+      "component": "dompurify (embedded in mermaid)",
+      "id": "GHSA-6688-9rhm-gjv2",
+      "severity": "Low",
+      "affected": "<= 3.4.15 (bundled 3.4.12)",
+      "patched": "3.4.16",
+      "source": "https://github.com/advisories/GHSA-6688-9rhm-gjv2",
+      "reviewed": "2026-12-09",
+      "exposure": "Requires the IN_PLACE option, which Mermaid does not enable (see GHSA-55q2-fjhq-7xh7).",
+      "mitigations": "As for GHSA-55q2-fjhq-7xh7.",
+      "reason": "Not reachable: the vulnerable option is never enabled."
+    },
+    {
+      "component": "dompurify (embedded in mermaid)",
+      "id": "GHSA-c6gr-qvv4-5v3f",
+      "severity": "Low",
+      "affected": "<= 3.4.16 (bundled 3.4.12)",
+      "patched": "3.4.17",
+      "source": "https://github.com/advisories/GHSA-c6gr-qvv4-5v3f",
+      "reviewed": "2026-12-09",
+      "exposure": "Requires PARSER_MEDIA_TYPE=application/xhtml+xml. Mermaid never sets PARSER_MEDIA_TYPE (the name occurs only in DOMPurify's option parsing).",
+      "mitigations": "As for GHSA-55q2-fjhq-7xh7.",
+      "reason": "Not reachable: the vulnerable option is never set."
+    },
+    {
+      "component": "dompurify (embedded in mermaid)",
+      "id": "GHSA-cg2g-xh64-v4q7",
+      "severity": "Low",
+      "affected": ">= 3.4.4, <= 3.4.16 (bundled 3.4.12)",
+      "patched": "3.4.17",
+      "source": "https://github.com/advisories/GHSA-cg2g-xh64-v4q7",
+      "reviewed": "2026-12-09",
+      "exposure": "Requires SAFE_FOR_TEMPLATES, which Mermaid does not enable.",
+      "mitigations": "As for GHSA-55q2-fjhq-7xh7.",
+      "reason": "Not reachable: the vulnerable option is never enabled."
+    },
+    {
+      "component": "dompurify (embedded in mermaid)",
+      "id": "GHSA-hrxw-jjj6-2g2j",
+      "severity": "High",
+      "affected": "< 3.5.0 (bundled 3.4.12)",
+      "patched": "3.5.0",
+      "source": "https://github.com/advisories/GHSA-hrxw-jjj6-2g2j",
+      "reviewed": "2026-12-09",
+      "exposure": "Only affects output sanitised with SAFE_FOR_TEMPLATES, which Mermaid does not enable and which only matters when the output is later fed to a template engine (none is used). Rated High by the advisory database but not reachable here.",
+      "mitigations": "As for GHSA-55q2-fjhq-7xh7; the application's own DOMPurify (3.5.1) is outside the affected range.",
+      "reason": "Not reachable: the vulnerable option is never enabled and no template engine consumes the output."
+    },
+    {
+      "component": "dompurify (embedded in mermaid)",
+      "id": "GHSA-mrv2-3pqr-j5jr",
+      "severity": "Low",
+      "affected": "<= 3.4.16 (bundled 3.4.12)",
+      "patched": "3.4.17",
+      "source": "https://github.com/advisories/GHSA-mrv2-3pqr-j5jr",
+      "reviewed": "2026-12-09",
+      "exposure": "Requires the IN_PLACE option, which Mermaid does not enable.",
+      "mitigations": "As for GHSA-55q2-fjhq-7xh7.",
+      "reason": "Not reachable: the vulnerable option is never enabled."
+    },
+    {
+      "component": "dompurify (embedded in mermaid)",
+      "id": "GHSA-qm7q-q8h9-jg8q",
+      "severity": "Moderate",
+      "affected": "< 3.4.18 (bundled 3.4.12)",
+      "patched": "3.4.18",
+      "source": "https://github.com/advisories/GHSA-qm7q-q8h9-jg8q",
+      "reviewed": "2026-12-09",
+      "exposure": "Requires SAFE_FOR_TEMPLATES, which Mermaid does not enable.",
+      "mitigations": "As for GHSA-55q2-fjhq-7xh7.",
+      "reason": "Not reachable: the vulnerable option is never enabled."
+    }
+  ]
+}

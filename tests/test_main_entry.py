@@ -1,7 +1,11 @@
 """Tests for __main__.py (application entry point)."""
 
 # pylint: disable=import-outside-toplevel
+import os
+from pathlib import Path
 from unittest.mock import patch, MagicMock
+
+import pytest
 
 
 def test_check_electron_returns_bool():
@@ -45,7 +49,94 @@ def test_start_electron_calls_npm_start():
 
     mock_popen.assert_called_once()
     args, _ = mock_popen.call_args
-    assert args[0] == ["npm", "start"]
+    assert Path(args[0][0]).stem.lower() == "npm"
+    assert args[0][1:] == ["start"]
+
+
+def test_start_electron_passes_port_file_and_token_to_the_child_only(tmp_path, monkeypatch):
+    """The Electron child gets BACKEND_PORT, MARKDOWN_FILE and the desktop token via its env."""
+    from markdown_viewer.__main__ import start_electron
+
+    monkeypatch.setenv("MARKDOWN_VIEWER_DESKTOP_TOKEN", "t" * 40)
+    document = tmp_path / "doc.md"
+    with patch("subprocess.Popen") as mock_popen, patch("subprocess.run"):
+        start_electron(str(document), 5123)
+
+    env = mock_popen.call_args.kwargs["env"]
+    assert env["BACKEND_PORT"] == "5123"
+    assert env["MARKDOWN_FILE"] == str(document.resolve())
+    assert env["MARKDOWN_VIEWER_DESKTOP_TOKEN"] == "t" * 40
+
+
+def test_main_desktop_mode_generates_a_token_and_removes_it_after_launch(monkeypatch):
+    """--desktop creates the token for backend+Electron and drops it from the launcher env."""
+    monkeypatch.delenv("MARKDOWN_VIEWER_DESKTOP_TOKEN", raising=False)
+    seen = {}
+    electron = MagicMock()
+
+    def fake_start_server(**_kwargs):
+        seen["token_for_backend"] = os.environ.get("MARKDOWN_VIEWER_DESKTOP_TOKEN")
+        return MagicMock()
+
+    def fake_start_electron(*_args):
+        seen["token_for_electron"] = os.environ.get("MARKDOWN_VIEWER_DESKTOP_TOKEN")
+        return electron
+
+    with (
+        patch("sys.argv", ["markdown_viewer", "--desktop"]),
+        patch("markdown_viewer.__main__.start_server", side_effect=fake_start_server),
+        patch("markdown_viewer.__main__._wait_for_server"),
+        patch("markdown_viewer.__main__.check_electron", return_value=True),
+        patch("markdown_viewer.__main__.start_electron", side_effect=fake_start_electron),
+    ):
+        from markdown_viewer.__main__ import main
+
+        main()
+
+    assert len(seen["token_for_backend"]) >= 32
+    assert seen["token_for_backend"] == seen["token_for_electron"]
+    assert "MARKDOWN_VIEWER_DESKTOP_TOKEN" not in os.environ
+    electron.wait.assert_called_once()
+
+
+def test_main_browser_mode_never_creates_a_desktop_token(monkeypatch):
+    monkeypatch.delenv("MARKDOWN_VIEWER_DESKTOP_TOKEN", raising=False)
+    process = MagicMock()
+    process.join.side_effect = KeyboardInterrupt
+    with (
+        patch("sys.argv", ["markdown_viewer", "--browser"]),
+        patch("markdown_viewer.__main__.start_server", return_value=process),
+        patch("markdown_viewer.__main__._wait_for_server"),
+        patch("webbrowser.open"),
+    ):
+        from markdown_viewer.__main__ import main
+
+        main()
+    assert "MARKDOWN_VIEWER_DESKTOP_TOKEN" not in os.environ
+
+
+def test_run_desktop_stops_electron_on_keyboard_interrupt():
+    from markdown_viewer.__main__ import run_desktop
+
+    electron = MagicMock()
+    electron.wait.side_effect = KeyboardInterrupt
+    server = MagicMock()
+    args = MagicMock(file=None, port=5000)
+    with (
+        patch("markdown_viewer.__main__.check_electron", return_value=True),
+        patch("markdown_viewer.__main__.start_electron", return_value=electron),
+    ):
+        run_desktop(args, server)
+    electron.terminate.assert_called_once()
+    server.terminate.assert_called_once()
+
+
+def test_run_desktop_exits_when_the_frontend_is_missing():
+    from markdown_viewer.__main__ import run_desktop
+
+    with patch("markdown_viewer.__main__.check_electron", return_value=False):
+        with pytest.raises(SystemExit):
+            run_desktop(MagicMock(file=None, port=5000), MagicMock())
 
 
 def test_start_electron_installs_if_no_node_modules(tmp_path):

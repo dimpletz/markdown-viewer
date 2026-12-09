@@ -296,7 +296,7 @@ playwright install chromium  # One-time setup for exports
 ## ⚠️ Important Notes
 
 1. **Always delete `dist/` before building** (per AGENTS.md) - prevents stale artifacts
-2. **Keep versions in sync**: pyproject.toml, package.json, __init__.py must all be 1.3.7
+2. **Keep versions in sync**: pyproject.toml, markdown_viewer/electron/package.json, __init__.py must all carry the release version (the former root package.json no longer exists)
 3. **Test installation before publishing** - PyPI packages cannot be deleted once published
 4. **PyPI credentials required** - Configure `~/.pypirc` or use `poetry config`
 5. **Wait ~5-10 minutes** after publishing for PyPI CDN to propagate
@@ -355,7 +355,6 @@ Then create GitHub release manually with release notes above.
 
 ---
 
-**Prepared by**: GitHub Copilot  
 **Date**: 2026-05-03  
 **Status**: ✅ READY FOR PUBLISH
 

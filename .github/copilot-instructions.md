@@ -1743,6 +1743,10 @@ Uses refresh token stored in httpOnly cookie.
 Closes #123
 ```
 
+**Project attribution (Markdown Viewer):** the sole author is `Ofelia B Webb`. Commit messages and
+project-owned documents must not contain `Co-authored-by` trailers or any AI author, co-author or
+"prepared/audited by" attribution. See `AGENTS.md` (Author Attribution).
+
 ### Branch Naming
 ```
 feature/user-authentication

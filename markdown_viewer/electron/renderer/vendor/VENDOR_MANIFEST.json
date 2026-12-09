@@ -1,0 +1,43 @@
+{
+  "packages": {
+    "axios": {
+      "version": "1.22.0",
+      "files": {
+        "axios/axios.min.js": "cb67e2ade70ffa5ad80b890c87c8487bfa274155236e95c7640f7bc4c42c628c"
+      }
+    },
+    "dompurify": {
+      "version": "3.5.1",
+      "files": {
+        "purify.min.js": "7484f9c6aee511efc0142e51cc612aa836bbf389b238cf77be43a897763ae513"
+      }
+    },
+    "highlight.js": {
+      "version": "11.11.1",
+      "files": {
+        "highlightjs/highlight.min.js": "c7622bb5a0a9fe60a2162b476652239488801ed4f30daca873fe459e35ab9480",
+        "highlightjs/monokai.min.css": "5fdcdc1fa3d1af24ed882698ee8d24feac0fe5dae50d70315c2c3317773abd95"
+      }
+    },
+    "katex": {
+      "version": "0.16.45",
+      "files": {
+        "katex/katex.min.js": "5885fa62e19800046ef6356f1dac153e55ceb93bdbb086ecc5492d37ffc258ed",
+        "katex/auto-render.min.js": "c89fd1f9daba588c121de2cc03287a14b5c8c992676cbb40a2f864f938b905b3",
+        "katex/katex.min.css": "d6f66fe1da6bd328cb193701aaadeefd43b36b749af456fe27bec2194103b8d4"
+      }
+    },
+    "marked": {
+      "version": "15.0.0",
+      "files": {
+        "marked/marked.min.js": "4660c92d888d0489b0f274c61a1df06cd4237970d818bec0ea1b4c276a694ff1"
+      }
+    },
+    "mermaid": {
+      "version": "11.17.2",
+      "files": {
+        "mermaid/mermaid.min.js": "581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390eb8"
+      }
+    }
+  }
+}

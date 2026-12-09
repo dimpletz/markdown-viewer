@@ -258,6 +258,21 @@ body {
 }
 
 /* Markdown Preview */
+.render-warning {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid #b45309;
+  border-left-width: 4px;
+  border-radius: 4px;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 0.9rem;
+}
+
+.render-warning[hidden] {
+  display: none;
+}
+
 .markdown-preview {
   max-width: 900px;
   margin: 0 auto;

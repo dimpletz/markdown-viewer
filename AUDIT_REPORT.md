@@ -333,7 +333,6 @@ def fake_export(_html, path, options=None):
 
 ---
 
-**Audited by:** GitHub Copilot  
 **Report Generated:** April 19, 2026  
 **Next Review:** Post v1.3.0 release (recommend v1.4.0 planning)
 
@@ -584,7 +583,7 @@ No broken requirements found. ✅
 
 ---
 
-**Audited by**: GitHub Copilot  
+**Report Type**: Automated technical audit  
 **Report Generated**: 2026-04-25 23:30 UTC  
 **Next Audit**: Post v1.3.0 release (recommend v1.4.0 planning with python-docx upgrade)
 
@@ -1074,7 +1073,7 @@ No broken requirements found. ✅
 
 ---
 
-**Audited by**: GitHub Copilot  
+**Report Type**: Automated technical audit  
 **Report Generated**: 2026-05-03 06:30 UTC  
 **Python Version**: 3.14.3  
 **Platform**: Windows 11  

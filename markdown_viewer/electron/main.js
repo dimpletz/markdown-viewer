@@ -2,19 +2,118 @@
  * Main Electron process
  */
 
-const { app, BrowserWindow, Menu, dialog, ipcMain } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  dialog,
+  ipcMain,
+  clipboard,
+  session,
+  shell,
+} = require("electron");
 const path = require("path");
 const fs = require("fs");
+const { pathToFileURL } = require("url");
 
 let mainWindow;
 const BACKEND_PORT = process.env.BACKEND_PORT || 5000;
 const BACKEND_URL = `http://localhost:${BACKEND_PORT}`;
+
+const DESKTOP_TOKEN_ENV = "MARKDOWN_VIEWER_DESKTOP_TOKEN";
+const DESKTOP_TOKEN_HEADER = "X-MDV-Desktop-Token";
+const ALLOWED_EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+const RENDERER_URL_PREFIX = `${pathToFileURL(path.join(__dirname, "renderer")).href}/`;
+
+// The per-launch token authenticates this app to the backend (see markdown_viewer/desktop_auth.py).
+// It lives only in this process: it is removed from the environment before any window (and thus
+// any renderer process) is created, and it is attached to requests here, never exposed to the page.
+const desktopToken = process.env[DESKTOP_TOKEN_ENV] || "";
+delete process.env[DESKTOP_TOKEN_ENV];
+
+/** True when the URL belongs to the application's own bundled renderer. */
+function isTrustedRendererUrl(url) {
+  return typeof url === "string" && url.startsWith(RENDERER_URL_PREFIX);
+}
+
+/** IPC is only honoured for the top-level frame of the bundled renderer. */
+function isTrustedSender(event) {
+  const frame = event.senderFrame;
+  return (
+    Boolean(frame) &&
+    frame === event.sender.mainFrame &&
+    isTrustedRendererUrl(frame.url)
+  );
+}
+
+function handleTrusted(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isTrustedSender(event)) {
+      throw new Error(`Rejected IPC call on '${channel}' from an untrusted sender`);
+    }
+    return handler(event, ...args);
+  });
+}
+
+/** Opens http(s) and mailto links in the system browser; every other scheme is refused. */
+function openExternalSafely(url) {
+  try {
+    const parsed = new URL(url);
+    if (!ALLOWED_EXTERNAL_PROTOCOLS.has(parsed.protocol)) return false;
+    shell.openExternal(parsed.href);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Adds the desktop token to backend requests made by the bundled renderer only. */
+function installBackendAuthentication() {
+  if (!desktopToken) {
+    console.warn(
+      `${DESKTOP_TOKEN_ENV} is not set: backend requests will be rejected. ` +
+        "Start the app with 'python -m markdown_viewer --desktop'.",
+    );
+    return;
+  }
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: [`${BACKEND_URL}/api/*`] },
+    (details, callback) => {
+      const headers = { ...details.requestHeaders };
+      if (isTrustedRendererUrl(details.frame?.url)) {
+        headers[DESKTOP_TOKEN_HEADER] = desktopToken;
+      }
+      callback({ requestHeaders: headers });
+    },
+  );
+}
+
+/** Applies to every window: no foreign navigation, no new windows, no webviews. */
+function restrictNavigation(contents) {
+  contents.setWindowOpenHandler(({ url }) => {
+    openExternalSafely(url);
+    return { action: "deny" };
+  });
+  const guard = (event, url) => {
+    if (isTrustedRendererUrl(url)) return;
+    event.preventDefault();
+    openExternalSafely(url);
+  };
+  contents.on("will-navigate", guard);
+  contents.on("will-redirect", guard);
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+}
+
+app.on("web-contents-created", (_event, contents) => restrictNavigation(contents));
 
 /**
  * Validates that a file path is within the allowed directory.
  * Returns { valid: true, resolvedPath } or { valid: false, error }.
  */
 function validateFilePath(filePath) {
+  if (typeof filePath !== "string" || filePath === "") {
+    return { valid: false, error: "Invalid path" };
+  }
   const os = require("os");
   const allowedDir = process.env.ALLOWED_DOCUMENTS_DIR || os.homedir();
   const resolvedPath = path.resolve(filePath);
@@ -172,7 +271,7 @@ function createMenu() {
             dialog.showMessageBox(mainWindow, {
               type: "info",
               title: "About Markdown Viewer",
-              message: "Markdown Viewer v1.0.0",
+              message: `Markdown Viewer v${app.getVersion()}`,
               detail:
                 "Advanced markdown viewer with translation, diagram rendering, and export capabilities.",
             });
@@ -202,7 +301,7 @@ async function openFile() {
 }
 
 // IPC handlers
-ipcMain.handle("read-file", async (event, filePath) => {
+handleTrusted("read-file", async (event, filePath) => {
   try {
     const validation = validateFilePath(filePath);
     if (!validation.valid) {
@@ -215,7 +314,7 @@ ipcMain.handle("read-file", async (event, filePath) => {
   }
 });
 
-ipcMain.handle("save-file", async (event, filePath, content) => {
+handleTrusted("save-file", async (event, filePath, content) => {
   try {
     const validation = validateFilePath(filePath);
     if (!validation.valid) {
@@ -228,15 +327,15 @@ ipcMain.handle("save-file", async (event, filePath, content) => {
   }
 });
 
-ipcMain.handle("show-save-dialog", async (event, options) => {
+handleTrusted("show-save-dialog", async (event, options) => {
   return await dialog.showSaveDialog(mainWindow, options);
 });
 
-ipcMain.handle("show-open-dialog", async (event, options) => {
+handleTrusted("show-open-dialog", async (event, options) => {
   return await dialog.showOpenDialog(mainWindow, options);
 });
 
-ipcMain.handle("save-export-file", async (event, filePath, data) => {
+handleTrusted("save-export-file", async (event, filePath, data) => {
   try {
     const validation = validateFilePath(filePath);
     if (!validation.valid) {
@@ -270,7 +369,7 @@ const IMAGE_MIME = {
   ".ico": "image/x-icon",
 };
 
-ipcMain.handle("read-image-as-dataurl", async (event, filePath) => {
+handleTrusted("read-image-as-dataurl", async (event, filePath) => {
   try {
     const validation = validateFilePath(filePath);
     if (!validation.valid) {
@@ -291,7 +390,25 @@ ipcMain.handle("read-image-as-dataurl", async (event, filePath) => {
   }
 });
 
-ipcMain.handle("open-new-window", async (event, filePath) => {
+const MAX_CLIPBOARD_CHARS = 50 * 1024 * 1024;
+
+// The sandboxed preload cannot use clipboard/shell itself, so it asks the main process.
+handleTrusted("write-clipboard", async (event, text) => {
+  if (typeof text !== "string" || text.length > MAX_CLIPBOARD_CHARS) {
+    return { success: false, error: "Invalid clipboard text" };
+  }
+  clipboard.writeText(text);
+  return { success: true };
+});
+
+handleTrusted("open-external", async (event, url) => {
+  if (typeof url !== "string" || !openExternalSafely(url)) {
+    return { success: false, error: "Invalid protocol" };
+  }
+  return { success: true };
+});
+
+handleTrusted("open-new-window", async (event, filePath) => {
   const validation = validateFilePath(filePath);
   if (!validation.valid) {
     throw new Error(validation.error);
@@ -315,6 +432,7 @@ ipcMain.handle("open-new-window", async (event, filePath) => {
 });
 
 app.whenReady().then(() => {
+  installBackendAuthentication();
   createWindow();
 
   // Handle file argument from command line

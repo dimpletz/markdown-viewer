@@ -20,6 +20,7 @@ import urllib.parse
 from markdown_viewer import __version__
 
 from .processors.markdown_processor import MarkdownProcessor
+from .utils.console import safe_print
 
 _URL_SCHEMES = ("http://", "https://", "ftp://", "ftps://")
 
@@ -465,7 +466,7 @@ def _stop_server(port: int = 5000) -> int:
         conn.request("GET", "/api/shutdown")
         conn.getresponse()
         conn.close()
-        print(f"\u2705 Server on port {port} stopped.")
+        safe_print(f"\u2705 Server on port {port} stopped.")
         return 0
     except Exception:  # pylint: disable=broad-exception-caught
         pass  # Server not running or already stopped — try PID fallback.
@@ -479,17 +480,17 @@ def _stop_server(port: int = 5000) -> int:
             pid = int(pid_file.read_text(encoding="utf-8").strip())
             os.kill(pid, 15)  # SIGTERM (cross-platform int avoids signal import)
             pid_file.unlink(missing_ok=True)
-            print(f"\u2705 Server (PID {pid}) stopped.")
+            safe_print(f"\u2705 Server (PID {pid}) stopped.")
             return 0
         except ProcessLookupError:
             pid_file.unlink(missing_ok=True)
-            print(f"No running server found on port {port} (stale PID file removed).")
+            safe_print(f"No running server found on port {port} (stale PID file removed).")
             return 0
         except Exception as exc:  # pylint: disable=broad-exception-caught
-            print(f"\u274c Failed to stop server: {exc}", file=sys.stderr)
+            safe_print(f"\u274c Failed to stop server: {exc}", file=sys.stderr)
             return 1
 
-    print(f"No mdview server found running on port {port}.")
+    safe_print(f"No mdview server found running on port {port}.")
     return 0
 
 
@@ -505,7 +506,7 @@ def _resolve_file(args) -> "Optional[int]":
         if args.file is not None:
             raw = args.file if isinstance(args.file, str) else str(args.file)
             if raw.lower().startswith(_URL_SCHEMES):
-                print(
+                safe_print(
                     f"Only local markdown files are supported — '{raw}' looks like a URL.\n"
                     "Please enter a local file path and try again.\n"
                     "Example: mdview README.md  or  mdview C:\\docs\\report.md"
@@ -513,45 +514,47 @@ def _resolve_file(args) -> "Optional[int]":
             else:
                 args.file = Path(raw)
                 if args.file.is_dir():
-                    print(f"Error: '{args.file}' is a directory. Please include the filename.")
-                    print(f"Example: mdview {args.file / 'README.md'}")
+                    safe_print(f"Error: '{args.file}' is a directory. Please include the filename.")
+                    safe_print(f"Example: mdview {args.file / 'README.md'}")
                 elif not args.file.suffix:
-                    print(
+                    safe_print(
                         f"Error: '{args.file.name}' has no file extension."
                         " Please enter a valid .md file and try again."
                     )
                 elif args.file.suffix.lower() not in valid_extensions:
-                    print(
+                    safe_print(
                         f"Error: '{args.file.name}' has an unsupported"
                         f" extension ('{args.file.suffix}')."
                         " Please provide a .md, .markdown, or .mdown file."
                     )
                 elif not args.file.exists():
-                    print(f"Error: '{args.file}' does not exist. Check the path and try again.")
+                    safe_print(
+                        f"Error: '{args.file}' does not exist. Check the path and try again."
+                    )
                 else:
                     return None  # valid — proceed
             if not sys.stdin.isatty():
                 return 1
 
         if args.file is None and not sys.stdin.isatty():
-            print("Usage: mdview <file.md>")
-            print("Example: mdview README.md")
-            print("         mdview C:\\docs\\report.md")
+            safe_print("Usage: mdview <file.md>")
+            safe_print("Example: mdview README.md")
+            safe_print("         mdview C:\\docs\\report.md")
             return 1
 
         try:
             choice = input("Enter filename (or full path if not in current directory): ").strip()
         except (KeyboardInterrupt, EOFError):
-            print("\nCancelled.")
+            safe_print("\nCancelled.")
             return 0
 
         if not choice:
-            print("No file entered. Please try again.")
+            safe_print("No file entered. Please try again.")
             args.file = None
             continue
 
         if choice.endswith(("/", "\\")):
-            print(f"Error: no filename in '{choice}'. Example: {Path(choice) / 'README.md'}")
+            safe_print(f"Error: no filename in '{choice}'. Example: {Path(choice) / 'README.md'}")
             args.file = None
             continue
 
@@ -580,9 +583,9 @@ def _open_flask_dashboard(port: int = 5000, browser: Optional[str] = None) -> No
     try:
         import flask as _flask  # noqa: F401  # pylint: disable=import-outside-toplevel
     except ImportError:
-        print("\u274c Flask is not installed in the current Python environment.")
-        print("   Run with:  poetry run mdview")
-        print("   Or install: pip install markdown-viewer-app")
+        safe_print("\u274c Flask is not installed in the current Python environment.")
+        safe_print("   Run with:  poetry run mdview")
+        safe_print("   Or install: pip install markdown-viewer-app")
         return
 
     if not _server_up(port):
@@ -615,18 +618,18 @@ def _open_flask_dashboard(port: int = 5000, browser: Optional[str] = None) -> No
                 stderr=subprocess.DEVNULL,
             )
 
-        print(f"Starting server on port {port}...")
+        safe_print(f"Starting server on port {port}...")
         for _ in range(40):
             if _server_up(port):
                 break
             time.sleep(0.25)
         else:
-            print("\u274c Server failed to start. Make sure all dependencies are installed.")
-            print("   Try: pip install markdown-viewer-app")
+            safe_print("\u274c Server failed to start. Make sure all dependencies are installed.")
+            safe_print("   Try: pip install markdown-viewer-app")
             return
 
     url = f"http://localhost:{port}/"
-    print(f"Opening dashboard: {url}")
+    safe_print(f"Opening dashboard: {url}")
     if browser:
         try:
             controller = webbrowser.get(browser)
@@ -694,9 +697,9 @@ def _open_in_flask_app(filepath: Path, port: int = 5000, browser: Optional[str] 
     try:
         import flask as _flask  # noqa: F401  # pylint: disable=import-outside-toplevel
     except ImportError:
-        print("❌ Flask is not installed in the current Python environment.")
-        print("   Run with:  poetry run mdview <file>")
-        print("   Or install: pip install markdown-viewer-app")
+        safe_print("❌ Flask is not installed in the current Python environment.")
+        safe_print("   Run with:  poetry run mdview <file>")
+        safe_print("   Or install: pip install markdown-viewer-app")
         return
 
     abs_path = filepath.resolve()
@@ -707,7 +710,7 @@ def _open_in_flask_app(filepath: Path, port: int = 5000, browser: Optional[str] 
 
     # If server is running but outdated (pre-v1.3.4 without vendor route), kill it
     if server_already_running and not _server_is_current_version(port):
-        print(f"⚠️  Outdated server detected on port {port}, restarting...")
+        safe_print(f"⚠️  Outdated server detected on port {port}, restarting...")
         # Try to stop the old server via PID file
         from .server import pid_file_path  # pylint: disable=import-outside-toplevel
 
@@ -759,7 +762,7 @@ def _open_in_flask_app(filepath: Path, port: int = 5000, browser: Optional[str] 
             )
 
         # Poll until the detached server is ready
-        print(f"Starting server on port {port}...")
+        safe_print(f"Starting server on port {port}...")
         server_ready = False
         for _ in range(40):
             if _server_up(port):
@@ -768,12 +771,12 @@ def _open_in_flask_app(filepath: Path, port: int = 5000, browser: Optional[str] 
             time.sleep(0.25)
 
         if not server_ready:
-            print("❌ Server failed to start. Make sure all dependencies are installed.")
-            print("   Try: pip install markdown-viewer-app")
+            safe_print("❌ Server failed to start. Make sure all dependencies are installed.")
+            safe_print("   Try: pip install markdown-viewer-app")
             return
 
     url = f"http://localhost:{port}?file={urllib.parse.quote(str(abs_path))}"
-    print(f"Opening {url}")
+    safe_print(f"Opening {url}")
     if browser:
         # User specified an explicit browser — launch it directly so the
         # choice is respected regardless of the OS default.  Using
@@ -979,10 +982,10 @@ def share_via_email(filepath: Path, attachment_path: Path, file_type: str) -> No
     webbrowser.open(mailto_url)
 
     # Print instructions
-    print("\n📧 Email client opened!")
-    print(f"📎 Please manually attach: {attachment_path.absolute()}")
-    print("\nNote: The attachment couldn't be auto-attached due to email client limitations.")
-    print("You can drag and drop the file into your email, or use the attach button.")
+    safe_print("\n📧 Email client opened!")
+    safe_print(f"📎 Please manually attach: {attachment_path.absolute()}")
+    safe_print("\nNote: The attachment couldn't be auto-attached due to email client limitations.")
+    safe_print("You can drag and drop the file into your email, or use the attach button.")
 
 
 def main():  # pylint: disable=too-many-branches,too-many-statements,too-many-return-statements
@@ -1114,7 +1117,9 @@ Examples:
     # --serve explicitly requests the dashboard; file arg is not applicable with --serve
     if args.serve:
         if args.file is not None:
-            print("Note: --serve opens the file-picker dashboard; the file argument is ignored.")
+            safe_print(
+                "Note: --serve opens the file-picker dashboard; the file argument is ignored."
+            )
         _open_flask_dashboard(port=args.port, browser=args.browser)
         return 0
 
@@ -1125,9 +1130,9 @@ Examples:
             _open_flask_dashboard(port=args.port, browser=args.browser)
             return 0
         # Non-interactive (CI/CD) with no file — print usage and fail
-        print("Usage: mdview <file.md>")
-        print("Example: mdview README.md")
-        print("         mdview C:\\docs\\report.md")
+        safe_print("Usage: mdview <file.md>")
+        safe_print("Example: mdview README.md")
+        safe_print("         mdview C:\\docs\\report.md")
         return 1
 
     # Resolve and validate — loop until a valid file is given (or user cancels)
@@ -1140,10 +1145,7 @@ Examples:
         if args.export_pdf or args.share_pdf:
             output_path = args.export_pdf if isinstance(args.export_pdf, Path) else None
             pdf_path = export_to_pdf(args.file, output=output_path)
-            try:
-                print(f"✅ Exported to PDF: {pdf_path}")
-            except UnicodeEncodeError:
-                print(f"Exported to PDF: {pdf_path}")
+            safe_print(f"✅ Exported to PDF: {pdf_path}")
 
             if args.share_pdf:
                 share_via_email(args.file, pdf_path, "PDF")
@@ -1152,10 +1154,7 @@ Examples:
         if args.export_word or args.share_word:
             output_path = args.export_word if isinstance(args.export_word, Path) else None
             word_path = export_to_word(args.file, output=output_path)
-            try:
-                print(f"✅ Exported to Word: {word_path}")
-            except UnicodeEncodeError:
-                print(f"Exported to Word: {word_path}")
+            safe_print(f"✅ Exported to Word: {word_path}")
 
             if args.share_word:
                 share_via_email(args.file, word_path, "Word")
@@ -1171,9 +1170,9 @@ Examples:
                     keep_output=args.keep,
                 )
                 if args.no_browser:
-                    print(f"✅ Rendered: {output_path}")
+                    safe_print(f"✅ Rendered: {output_path}")
                 else:
-                    print(f"✅ Rendered and opened: {output_path}")
+                    safe_print(f"✅ Rendered and opened: {output_path}")
             elif not sys.stdout.isatty():
                 # Non-interactive environment (CI/CD, pipe, redirect) — generate HTML without
                 # spawning a background server or trying to open a browser.
@@ -1182,7 +1181,7 @@ Examples:
                     open_browser=False,
                     keep_output=True,
                 )
-                print(f"✅ Rendered: {output_path}")
+                safe_print(f"✅ Rendered: {output_path}")
             else:
                 # Default interactive mode: open through the full Flask app
                 _open_in_flask_app(args.file, port=args.port, browser=args.browser)
@@ -1190,19 +1189,19 @@ Examples:
         return 0
 
     except KeyboardInterrupt:
-        print("\nCancelled.", file=sys.stderr)
+        safe_print("\nCancelled.", file=sys.stderr)
         return 0
     except ImportError as e:
-        print(f"❌ Error: {e}", file=sys.stderr)
+        safe_print(f"❌ Error: {e}", file=sys.stderr)
         return 1
     except FileNotFoundError as e:
-        print(f"❌ Error: {e}", file=sys.stderr)
+        safe_print(f"❌ Error: {e}", file=sys.stderr)
         return 1
     except Exception as e:  # pylint: disable=broad-exception-caught
-        print(f"❌ Unexpected error: {e}", file=sys.stderr)
+        safe_print(f"❌ Unexpected error: {e}", file=sys.stderr)
         import traceback  # pylint: disable=import-outside-toplevel
 
-        traceback.print_exc()
+        safe_print(traceback.format_exc(), file=sys.stderr, end="")
         return 2
 
 

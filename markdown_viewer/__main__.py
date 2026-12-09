@@ -1,12 +1,14 @@
-﻿"""
+"""
 Main entry point for the markdown-viewer application.
 """
 
 import os
 import subprocess
+import shutil
 import webbrowser
 import time
 from pathlib import Path
+from .desktop_auth import DESKTOP_ENV_VAR, generate_desktop_token
 from .server import start_server
 
 
@@ -17,8 +19,13 @@ def check_electron():
     return package_json.exists()
 
 
-def start_electron():
-    """Start the Electron application."""
+def start_electron(file=None, port=None):
+    """Start the Electron application and return its process.
+
+    The environment (including the desktop authentication token when one has been generated)
+    is handed to Electron explicitly; ``file`` and ``port`` tell the app what to open and which
+    backend port to use.
+    """
     electron_path = Path(__file__).parent / "electron"
 
     # Check if node_modules exists
@@ -35,15 +42,38 @@ def start_electron():
         except subprocess.CalledProcessError as e:
             raise RuntimeError(f"npm install failed with exit code {e.returncode}.") from e
 
-    # Start Electron
+    env = dict(os.environ)
+    if port is not None:
+        env["BACKEND_PORT"] = str(port)
+    if file:
+        env["MARKDOWN_FILE"] = str(Path(file).resolve())
+
+    # Start Electron. On Windows npm is npm.cmd, which only a resolved path can launch.
     print("Starting Markdown Viewer...")
     try:
-        subprocess.Popen(["npm", "start"], cwd=electron_path)  # pylint: disable=consider-using-with
+        return subprocess.Popen(  # pylint: disable=consider-using-with
+            [shutil.which("npm") or "npm", "start"], cwd=electron_path, env=env
+        )
     except FileNotFoundError as exc:
         raise RuntimeError(
             "npm not found. Please install Node.js from https://nodejs.org/"
             " and ensure it is on your PATH."
         ) from exc
+
+
+def run_desktop(args, server_process):
+    """Run the Electron desktop app against the backend and exit when the window closes."""
+    if not check_electron():
+        raise SystemExit("The Electron frontend is not installed (markdown_viewer/electron).")
+    electron_process = start_electron(args.file, args.port)
+    # The token has been handed to Electron; keep it out of any other child process.
+    os.environ.pop(DESKTOP_ENV_VAR, None)
+    try:
+        electron_process.wait()
+    except KeyboardInterrupt:
+        print("\nShutting down...")
+        electron_process.terminate()
+    server_process.terminate()
 
 
 def _wait_for_server(port: int, attempts: int = 20) -> None:
@@ -89,6 +119,11 @@ def main():
         action="store_true",
         help="Open in web browser instead of Electron",
     )
+    parser.add_argument(
+        "--desktop",
+        action="store_true",
+        help="Open in the Electron desktop app (requires Node.js and 'npm install')",
+    )
 
     args = parser.parse_args()
 
@@ -96,6 +131,9 @@ def main():
     os.environ.setdefault("ALLOWED_DOCUMENTS_DIR", str(Path(Path.home().anchor)))
     # Set BACKEND_PORT for CORS configuration
     os.environ["BACKEND_PORT"] = str(args.port)
+    if args.desktop:
+        # Shared only with the backend (same process) and the Electron main process.
+        os.environ[DESKTOP_ENV_VAR] = generate_desktop_token()
 
     # Start the Flask backend server
     print(f"Starting backend server on port {args.port}...")
@@ -104,7 +142,9 @@ def main():
     # Wait for server to be ready with a health-check poll instead of fixed sleep
     _wait_for_server(args.port)
 
-    if args.no_gui:
+    if args.desktop:
+        run_desktop(args, server_process)
+    elif args.no_gui:
         print(f"Server running at http://localhost:{args.port}")
         print("Press Ctrl+C to stop")
         try:
