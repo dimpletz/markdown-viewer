@@ -1,10 +1,14 @@
 name: Full compatibility matrix
 
 # Manual, pre-release validation: Windows, Linux and macOS across Python 3.11-3.14 (12 combinations).
-# It never publishes or deploys anything.
+# Run it from the Actions tab, or by adding the `full-matrix` label to a pull request (a workflow
+# that is not on the default branch yet cannot be dispatched manually). It never publishes or
+# deploys anything and does not run on ordinary pushes.
 
 on:
   workflow_dispatch:
+  pull_request:
+    types: [labeled]
 
 permissions:
   contents: read
@@ -15,6 +19,7 @@ concurrency:
 
 jobs:
   matrix:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full-matrix'
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
     strategy:
       fail-fast: false

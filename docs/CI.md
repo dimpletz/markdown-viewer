@@ -7,7 +7,7 @@ creates a release, and none uses secrets. Every third-party action is pinned to 
 | Workflow | Trigger | What it runs |
 |----------|---------|--------------|
 | `ci.yml` | pull requests to `main`, manual | 4 test jobs (below) + one desktop (Electron) job + one quality/security job |
-| `compat-matrix.yml` | manual only | the full matrix: Windows, Linux and macOS x Python 3.11-3.14 (12 jobs) |
+| `compat-matrix.yml` | manual, or the `full-matrix` label on a pull request | the full matrix: Windows, Linux and macOS x Python 3.11-3.14 (12 jobs) |
 | `release-artifacts.yml` | pull requests to `main`, manual | builds the wheel, sdist and Windows installer on clean runners and validates them (see "Release artefacts") |
 | `validate.yml` | called by the first two | one platform/Python combination (see steps below) |
 
