@@ -4,6 +4,7 @@ The authoritative checks live in ``scripts/sync_renderer_vendor.py --check``; th
 them on every pytest run and add a minimum-secure-version floor per package.
 """
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -96,3 +97,27 @@ def test_renderer_never_enables_katex_trust():
     )
     assert "renderMathInElement" in scripts
     assert not re.search(r"\btrust\s*:", scripts)
+
+
+def test_hashes_of_text_assets_ignore_line_endings_but_binaries_do_not(tmp_path):
+    """A checkout on any platform (LF) must hash like the npm copy (may contain CRLF)."""
+    crlf, lf = tmp_path / "a.min.js", tmp_path / "b.min.js"
+    crlf.write_bytes(b"/*! v1 */\r\nvar a=1;\r\n")
+    lf.write_bytes(b"/*! v1 */\nvar a=1;\n")
+    assert sync.sha256_of(crlf) == sync.sha256_of(lf)
+    font_a, font_b = tmp_path / "a.woff2", tmp_path / "b.woff2"
+    font_a.write_bytes(b"\x00\r\n\x01")
+    font_b.write_bytes(b"\x00\n\x01")
+    assert sync.sha256_of(font_a) != sync.sha256_of(font_b)
+
+
+def test_manifest_hashes_match_a_pure_lf_checkout():
+    """The vendored text files themselves must not rely on CRLF (.gitattributes enforces LF)."""
+    for entry in json.loads((VENDOR / "VENDOR_MANIFEST.json").read_text(encoding="utf-8"))[
+        "packages"
+    ].values():
+        for relative, expected in entry["files"].items():
+            path = VENDOR / relative
+            if path.suffix in sync.TEXT_SUFFIXES:
+                lf = path.read_bytes().replace(b"\r\n", b"\n")
+                assert hashlib.sha256(lf).hexdigest() == expected, relative

@@ -3,13 +3,13 @@
     "axios": {
       "version": "1.22.0",
       "files": {
-        "axios/axios.min.js": "cb67e2ade70ffa5ad80b890c87c8487bfa274155236e95c7640f7bc4c42c628c"
+        "axios/axios.min.js": "e9b9be9bedd25106746d0014ef5cfcfc0b1a20b0928c8b93c5350ba8f775c8d3"
       }
     },
     "dompurify": {
       "version": "3.5.1",
       "files": {
-        "purify.min.js": "7484f9c6aee511efc0142e51cc612aa836bbf389b238cf77be43a897763ae513"
+        "purify.min.js": "e2b2eb392a362df483ef5e198d55357c566c9e201091e05d84bd60547edd2f35"
       }
     },
     "highlight.js": {

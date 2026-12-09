@@ -102,9 +102,20 @@ def satisfies(version: Version, declared: str) -> bool:
     raise ValueError(f"unsupported range style {declared!r}")
 
 
+TEXT_SUFFIXES = (".js", ".css", ".json")
+
+
 def sha256_of(path: Path) -> str:
-    """SHA-256 of a file's bytes."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """SHA-256 of a file; text files are hashed with LF line endings.
+
+    ``.gitattributes`` forces LF for text files in the repository, so a checkout on any platform
+    (or a copy from npm, whose files may contain CRLF) must hash the same. Binary assets
+    (fonts) are hashed byte for byte.
+    """
+    data = path.read_bytes()
+    if path.suffix.lower() in TEXT_SUFFIXES:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
 
 
 def _search_vendored(relative: str, pattern: str, vendor_dir: Path) -> Optional[str]:
