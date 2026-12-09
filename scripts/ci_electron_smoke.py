@@ -458,6 +458,11 @@ def main() -> int:
     parser.add_argument("--electron", type=Path, default=None, help="Electron executable")
     parser.add_argument("--packaged", action="store_true", help="--electron is a packaged app")
     args = parser.parse_args()
+    for stream in (
+        sys.stdout,
+        sys.stderr,
+    ):  # CP1252 consoles cannot encode the test document's text
+        stream.reconfigure(errors="backslashreplace")
     from playwright.sync_api import sync_playwright  # pylint: disable=import-outside-toplevel
 
     exe = args.electron or default_electron()
