@@ -72,7 +72,14 @@ jobs:
 
       - name: Verify npm registry signatures and provenance of the locked packages
         working-directory: markdown_viewer/electron
-        run: npm audit signatures
+        run: |
+          # The registry's signature-key lookup fails intermittently on hosted runners
+          # (EMISSINGSIGNATUREKEY); retry, but never skip: three consecutive failures fail the job.
+          for attempt in 1 2 3; do
+            npm audit signatures && break
+            if [ "${attempt}" -eq 3 ]; then exit 1; fi
+            sleep 20
+          done
 
       - name: Download the Electron binary (checksum-verified against the npm package)
         working-directory: markdown_viewer/electron

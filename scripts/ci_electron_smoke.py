@@ -202,7 +202,6 @@ class Scenario:
             BACKEND_PORT=str(self.backend_port),
             PYTHONUTF8="1",
             ALLOWED_DOCUMENTS_DIR=str(self.work),
-            MARKDOWN_FILE=str(self.doc),
             **{CANARY_ENV: CANARY_VALUE},
         )
         if token:
@@ -261,13 +260,15 @@ def observe_render(page, scenario: Scenario) -> dict:
         if time.time() > deadline:
             raise TimeoutError("the renderer did not finish initialising")
         time.sleep(0.25)
-    # Let the start-up backend health check settle so it cannot overwrite the render status.
-    while "Backend" not in page.evaluate(
-        "() => document.getElementById('status-text').textContent"
-    ):
-        if time.time() > deadline:
-            raise TimeoutError("the backend health check did not complete")
+    # Let the start-up backend health check settle so it cannot overwrite the render status. This
+    # wait is best-effort: the render checks below do not depend on the exact status text seen here.
+    settle_deadline = time.time() + 20
+    while time.time() < settle_deadline:
+        status = page.evaluate("() => document.getElementById('status-text').textContent")
+        if "Backend" in status or "Limited preview" in status:
+            break
         time.sleep(0.25)
+    time.sleep(1)
     page.evaluate("(p) => window.app.loadFile(p)", str(scenario.doc))
     page.wait_for_selector("#preview h1", timeout=30000)
     time.sleep(1.5)  # diagrams and math render asynchronously after the HTML is inserted

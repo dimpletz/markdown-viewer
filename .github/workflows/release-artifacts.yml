@@ -169,7 +169,13 @@ jobs:
         working-directory: markdown_viewer/electron
         run: |
           npm ci
-          npm audit signatures
+          # The registry's signature-key lookup fails intermittently on hosted runners
+          # (EMISSINGSIGNATUREKEY); retry, but never skip: three consecutive failures fail the job.
+          for attempt in 1 2 3; do
+            npm audit signatures && break
+            if [ "${attempt}" -eq 3 ]; then exit 1; fi
+            sleep 20
+          done
           node node_modules/electron/install.js
 
       - name: Vendored assets match package.json, the lock file and VENDOR_MANIFEST.json

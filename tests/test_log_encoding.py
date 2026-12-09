@@ -411,7 +411,15 @@ def test_concurrent_startups_archive_exactly_once_without_data_loss(tmp_path, ro
         results = list(pool.map(start, range(workers)))
 
     holders = [p for p in tmp_path.glob("markdown_viewer.log*") if p.read_bytes() == LEGACY]
-    assert len(holders) == 1  # legacy bytes exist exactly once: never lost, duplicated or replaced
+    # legacy bytes exist exactly once: never lost, duplicated or replaced
+    assert len(holders) == 1, (
+        sorted(p.name for p in holders),
+        sorted(p.name for p in tmp_path.iterdir()),
+        [
+            (r.path.rsplit("/", 1)[-1], r.archived and r.archived.rsplit("/", 1)[-1])
+            for r in results
+        ],
+    )
     for result in results:
         if result.path == str(main):  # allowed to use the main log only once legacy bytes moved
             assert not main.exists() or main.read_bytes() != LEGACY
