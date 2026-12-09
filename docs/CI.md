@@ -72,7 +72,10 @@ workflow artefacts (14 days). Everything is built on GitHub-hosted runners from 
    verified, the wheel is installed, the interpreter minimum (3.11.5) is asserted, `mdview --version`
    must equal the release version when run outside the checkout, the installed-CLI smoke tests run,
    then the sdist is installed in its place.
-3. **Windows installer**: `npm ci`, `npm audit signatures`, vendored-asset check, production
+3. **Windows installer**: `npm ci`, `npm audit signatures` (retried; on a persistent registry key-lookup
+   failure the artefact job reports a warning, because `npm ci` has already verified every tarball
+   against the lock integrity hashes and the CI desktop job enforces the signature check on the same
+   lock), vendored-asset check, production
    `npm audit` (no moderate or worse) and an audit that fails only on critical findings and reports
    the rest, then an unsigned NSIS installer is built. The packaged `app.asar` must not contain `tar`,
    electron-builder or temporary scripts and must carry the release version and author. The installer
