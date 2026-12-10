@@ -3,18 +3,25 @@ Flask application factory and configuration.
 """
 
 import codecs
+import contextlib
+import errno
 import os
 import pathlib
 import logging
 import time
 from logging.handlers import RotatingFileHandler
-from typing import Optional, Dict, Any, NamedTuple
+from typing import Optional, Dict, Any, Iterator, NamedTuple
 import uuid
 
 from flask import Flask, g, jsonify, request, send_from_directory, Blueprint, make_response
 from flask_cors import CORS
 
 from .desktop_auth import DesktopCSRFProtect
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl  # pylint: disable=import-error
 
 
 # Configuration classes
@@ -64,6 +71,9 @@ _LOG_READ_CHUNK = 1024 * 1024
 _MAX_ARCHIVE_ATTEMPTS = 1000
 _LOCK_RETRIES = 3
 _LOCK_RETRY_DELAY = 0.05  # seconds
+_LOCK_TIMEOUT = 5.0  # seconds to wait for another process that is archiving
+_LOCK_POLL_DELAY = 0.02
+_LOCK_CONTENTION_ERRNOS = frozenset({errno.EACCES, errno.EAGAIN, errno.EDEADLK, errno.EWOULDBLOCK})
 
 
 class LogDestination(NamedTuple):
@@ -104,17 +114,81 @@ def _rename_without_overwrite(source: str, target: str) -> None:
         raise
 
 
+def _try_lock(descriptor: int) -> bool:
+    """Take a non-blocking exclusive OS lock; False when another holder has it.
+
+    Raises OSError when the filesystem does not support locking.
+    """
+    try:
+        if os.name == "nt":
+            os.lseek(descriptor, 0, os.SEEK_SET)
+            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if exc.errno in _LOCK_CONTENTION_ERRNOS:
+            return False
+        raise
+    return True
+
+
+def _wait_for_lock(descriptor: int) -> Optional[bool]:
+    """True once locked, False after ``_LOCK_TIMEOUT`` seconds, None if locking is unsupported."""
+    deadline = time.monotonic() + _LOCK_TIMEOUT
+    while True:
+        try:
+            if _try_lock(descriptor):
+                return True
+        except OSError:
+            return None
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(_LOCK_POLL_DELAY)
+
+
+@contextlib.contextmanager
+def _archive_lock(path: str) -> Iterator[Optional[bool]]:
+    """Serialise log archival across threads and processes with an OS lock on ``<path>.lock``.
+
+    Yields True when the lock is held, False if it stayed busy past the bounded wait, or
+    None when locking is unavailable. The OS drops the lock when the holder exits or
+    crashes, so a leftover ``.lock`` file is never stale and is deliberately not deleted
+    (unlinking a lock file would reintroduce the race).
+    """
+    try:
+        descriptor = os.open(f"{path}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError:
+        yield None
+        return
+    try:
+        yield _wait_for_lock(descriptor)
+    finally:
+        os.close(descriptor)  # closing releases the lock
+
+
 def archive_legacy_log(path: str) -> Optional[str]:
     """Move a non-UTF-8 log aside so new UTF-8 entries never mix with it.
 
     Releases before the UTF-8 fix opened the log with the locale encoding (e.g. CP1252),
     so the file may hold bytes that are not valid UTF-8. The bytes are never converted
     or deleted; the file is renamed to ``<name>.legacy[-N]``, which is outside the
-    ``<name>.1`` .. ``<name>.N`` rotation pattern and therefore never pruned. An existing
-    archive is never overwritten, even when two processes start at the same time.
+    ``<name>.1`` .. ``<name>.N`` rotation pattern and therefore never pruned. Archival is
+    serialised by a cross-process lock, so concurrent starts archive the file exactly once
+    and an existing archive is never overwritten.
 
-    Returns the archive path, or None if the file could not be archived.
+    Returns the archive path, or None if the file was not archived by this call (it could
+    not be, or another process already did).
     """
+    with _archive_lock(path) as held:
+        if held is False:
+            return None  # busy past the bounded wait: the caller falls back to the UTF-8 log
+        if held and _utf8_state(path) is not False:
+            return None  # another process archived it while this one waited for the lock
+        return _archive_without_lock(path)
+
+
+def _archive_without_lock(path: str) -> Optional[str]:
+    """Rename *path* to the first free ``<path>.legacy[-N]`` name."""
     for attempt in range(1, _MAX_ARCHIVE_ATTEMPTS + 1):
         archive = f"{path}.legacy" if attempt == 1 else f"{path}.legacy-{attempt}"
         for retry in range(_LOCK_RETRIES + 1):

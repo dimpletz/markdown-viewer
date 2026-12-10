@@ -2,6 +2,7 @@
 
 # pylint: disable=redefined-outer-name
 
+import errno
 import logging
 import os
 import threading
@@ -16,6 +17,7 @@ from markdown_viewer.app import (
     LogDestination,
     _rename_without_overwrite,
     archive_legacy_log,
+    _archive_lock,
     choose_log_destination,
     configure_logging,
 )
@@ -297,8 +299,9 @@ def test_repeated_startups_with_persistent_failure_create_no_extra_files(
     for index in range(4):
         run_startup(tmp_path, monkeypatch, message=f"{EMOJI_MESSAGE} run {index}")
 
-    assert sorted(p.name for p in logs.iterdir()) == [
+    assert sorted(p.name for p in logs.iterdir()) == [  # one reusable lock file, no growth
         "markdown_viewer.log",
+        "markdown_viewer.log.lock",
         "markdown_viewer.utf8.log",
     ]
     assert (logs / "markdown_viewer.log").read_bytes() == LEGACY
@@ -429,6 +432,37 @@ def test_concurrent_startups_archive_exactly_once_without_data_loss(tmp_path, ro
     # name the same archive, so the data is still preserved exactly once.
     archives = {r.archived for r in results if r.archived}
     assert len(archives) <= 1
+
+
+def test_busy_archive_lock_is_waited_for_a_bounded_time_without_touching_the_log(
+    tmp_path, monkeypatch
+):
+    main = tmp_path / "markdown_viewer.log"
+    main.write_bytes(LEGACY)
+    monkeypatch.setattr("markdown_viewer.app._LOCK_TIMEOUT", 0.1)
+    with _archive_lock(str(main)) as held:  # another "process" is archiving
+        assert held is True
+        assert archive_legacy_log(str(main)) is None
+        assert main.read_bytes() == LEGACY
+    assert archive_legacy_log(str(main)) == f"{main}.legacy"  # lock was released
+
+
+def test_lock_left_by_a_crashed_holder_is_not_stale(tmp_path):
+    main = tmp_path / "markdown_viewer.log"
+    main.write_bytes(LEGACY)
+    (tmp_path / "markdown_viewer.log.lock").write_bytes(b"left behind by a killed process")
+    assert archive_legacy_log(str(main)) == f"{main}.legacy"
+
+
+def test_archival_proceeds_when_locking_is_unsupported(tmp_path, monkeypatch):
+    main = tmp_path / "markdown_viewer.log"
+    main.write_bytes(LEGACY)
+
+    def unsupported(_descriptor):
+        raise OSError(errno.ENOLCK, "locking not supported")
+
+    monkeypatch.setattr("markdown_viewer.app._try_lock", unsupported)
+    assert archive_legacy_log(str(main)) == f"{main}.legacy"
 
 
 def test_losing_a_startup_race_uses_the_main_log(tmp_path, monkeypatch):

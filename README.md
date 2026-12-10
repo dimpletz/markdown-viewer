@@ -650,6 +650,10 @@ If the old log cannot be renamed (for example another process still has it open)
 to `logs/markdown_viewer.utf8.log` instead and the old file is left untouched. The next start
 archives it normally once it is no longer in use.
 
+Archiving is serialised across processes with an OS lock on `logs/markdown_viewer.log.lock`, so
+servers started at the same moment archive the old log exactly once. The small `.lock` file is
+reused and can be ignored or deleted while the server is stopped.
+
 ### Still having issues?
 
 1. Check the [Installation Guide](docs/INSTALLATION.md) for detailed setup steps
