@@ -8,6 +8,7 @@ import errno
 import os
 import pathlib
 import logging
+import sys
 import time
 from logging.handlers import RotatingFileHandler
 from typing import Optional, Dict, Any, Iterator, NamedTuple
@@ -18,8 +19,8 @@ from flask_cors import CORS
 
 from .desktop_auth import DesktopCSRFProtect
 
-if os.name == "nt":
-    import msvcrt
+if sys.platform == "win32":
+    import msvcrt  # pylint: disable=import-error
 else:
     import fcntl  # pylint: disable=import-error
 
@@ -120,7 +121,7 @@ def _try_lock(descriptor: int) -> bool:
     Raises OSError when the filesystem does not support locking.
     """
     try:
-        if os.name == "nt":
+        if sys.platform == "win32":
             os.lseek(descriptor, 0, os.SEEK_SET)
             msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
         else:
