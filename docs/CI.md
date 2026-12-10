@@ -9,6 +9,7 @@ creates a release, and none uses secrets. Every third-party action is pinned to 
 | `ci.yml` | pull requests to `main`, manual | 4 test jobs (below) + one desktop (Electron) job + one quality/security job |
 | `compat-matrix.yml` | manual, or the `full-matrix` label on a pull request | the full matrix: Windows, Linux and macOS x Python 3.11-3.14 (12 jobs) |
 | `release-artifacts.yml` | pull requests to `main`, manual | builds the wheel, sdist and Windows installer on clean runners and validates them (see "Release artefacts") |
+| `publish.yml` | manual only | publishes the already validated wheel and sdist to PyPI (see "Publishing to PyPI") |
 | `validate.yml` | called by the first two | one platform/Python combination (see steps below) |
 
 ## Pull request matrix
@@ -85,6 +86,33 @@ workflow artefacts (14 days). Everything is built on GitHub-hosted runners from 
    uploaded as `release-bundle`.
 
 Only Windows desktop distribution is built and tested; Linux and macOS desktop builds are not.
+
+## Publishing to PyPI
+
+`publish.yml` uses PyPI Trusted Publishing (OIDC): there is no PyPI token or secret. It only runs
+when started manually from `main` and never builds anything.
+
+One-time setup:
+
+1. **PyPI** (project `markdown-viewer-app`): *Manage > Publishing > Add a new publisher > GitHub*
+   (for a project that does not exist yet use *Account settings > Publishing > Add a new pending
+   publisher*) with owner `dimpletz`, repository `markdown-viewer`, workflow `publish.yml` and
+   environment `pypi`.
+2. **GitHub** (*Settings > Environments > New environment*): create `pypi`; enable *Required
+   reviewers* and add yourself; set *Deployment branches and tags* to `main` only. Do not add secrets.
+
+Releasing, after the release PR is merged and the tag `vX.Y.Z` points at the merge commit on `main`:
+
+1. Run **Release artefacts** manually on the tag (*Run workflow > Use workflow from: tag vX.Y.Z*) and
+   wait for it to succeed. Note its run ID (the number in the run URL).
+2. Run **Publish to PyPI** from `main` with the tag, the run ID and the tag again as confirmation.
+3. The `verify` job checks that the run succeeded for exactly the tagged commit, that the tag is on
+   `main`, that `pyproject.toml` carries the tag's version, the SHA-256 checksums, the wheel and sdist
+   contents, and that the version is not already on PyPI. The `publish` job then waits for the
+   `pypi` environment reviewer, re-verifies the checksums and uploads the two files.
+
+Publishing the same version twice fails (the version check, `skip-existing: false`, and PyPI itself).
+Artefacts expire after 14 days; after that, run **Release artefacts** on the tag again.
 
 ## Existing findings are not hidden
 

@@ -1,0 +1,172 @@
+name: Publish to PyPI
+
+# Manual, approval-gated publication of an already validated release to PyPI using Trusted Publishing
+# (OIDC; no PyPI token or secret exists). Nothing is built here: the wheel and sdist are the ones
+# produced and tested by "Release artefacts" on the release tag, and they are checked against that
+# run's SHA-256 checksums before and after the hand-over to the publishing job.
+# Third-party actions are pinned to commit SHAs. See docs/CI.md ("Publishing to PyPI").
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, for example v2.0.0"
+        required: true
+        type: string
+      artefact_run_id:
+        description: "ID of the successful 'Release artefacts' run started manually on that tag"
+        required: true
+        type: string
+      confirm:
+        description: "Type the tag again to confirm that you intend to publish"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-pypi
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify the validated release artefacts
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      CONFIRM: ${{ inputs.confirm }}
+      RUN_ID: ${{ inputs.artefact_run_id }}
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Validate the inputs
+        run: |
+          [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must look like v2.0.0"; exit 1; }
+          [[ "${CONFIRM}" == "${TAG}" ]] || { echo "::error::confirmation does not match the tag"; exit 1; }
+          [[ "${RUN_ID}" =~ ^[0-9]+$ ]] || { echo "::error::artefact_run_id must be numeric"; exit 1; }
+
+      - name: Resolve the tag and require it to be on main
+        id: tag
+        run: |
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/refs/tags/${TAG}" --jq .sha)
+          status=$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${sha}" --jq .status)
+          [[ "${status}" == "identical" || "${status}" == "behind" ]] \
+            || { echo "::error::${TAG} (${sha}) is not contained in main"; exit 1; }
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Require a successful artefact run for exactly that commit
+        env:
+          SHA: ${{ steps.tag.outputs.sha }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" > run.json
+          python3 - <<'PY'
+          import json, os
+          run, tag, sha = json.load(open("run.json")), os.environ["TAG"], os.environ["SHA"]
+          checks = {
+              "workflow": run["path"].startswith(".github/workflows/release-artifacts.yml"),
+              "completed successfully": (run["status"], run["conclusion"]) == ("completed", "success"),
+              "started manually": run["event"] == "workflow_dispatch",
+              "ran on the tag": run["head_branch"] == tag,
+              "built the tagged commit": run["head_sha"] == sha,
+              "belongs to this repository": run["repository"]["full_name"] == os.environ["GITHUB_REPOSITORY"],
+          }
+          failed = [name for name, ok in checks.items() if not ok]
+          if failed:
+              raise SystemExit(f"artefact run {run['id']} rejected: {failed}")
+          print(f"artefact run {run['id']} accepted for {tag} ({sha})")
+          PY
+
+      - name: Check out the tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.tag.outputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Read the project name and version from pyproject.toml
+        id: meta
+        run: |
+          python - <<'PY'
+          import os, tomllib
+          poetry = tomllib.load(open("pyproject.toml", "rb"))["tool"]["poetry"]
+          tag = os.environ["TAG"]
+          assert poetry["version"] == tag[1:], f"pyproject version {poetry['version']} != tag {tag}"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"name={poetry['name']}\nversion={poetry['version']}\n")
+          PY
+
+      - name: Download the validated Python artefacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-dist
+          path: dist
+          run-id: ${{ inputs.artefact_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Verify checksums and inspect the artefacts
+        run: |
+          python scripts/ci_check_dist.py verify dist/SHA256SUMS-python.txt
+          python scripts/ci_check_dist.py inspect dist
+          [[ "$(ls dist | wc -l)" == "3" ]] || { echo "::error::unexpected files in the artefact"; ls dist; exit 1; }
+          cat dist/SHA256SUMS-python.txt
+
+      - name: Refuse to publish a version that already exists on PyPI
+        env:
+          NAME: ${{ steps.meta.outputs.name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/${NAME}/${VERSION}/json")
+          case "${code}" in
+            404) echo "${NAME} ${VERSION} is not on PyPI yet" ;;
+            200) echo "::error::${NAME} ${VERSION} is already published"; exit 1 ;;
+            *) echo "::error::unexpected PyPI response ${code}"; exit 1 ;;
+          esac
+
+      - name: Hand the verified files to the publishing job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish to PyPI (requires approval of the pypi environment)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/markdown-viewer-app/${{ needs.verify.outputs.version }}/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the verified files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-dist
+          path: bundle
+
+      - name: Re-verify the SHA-256 checksums
+        working-directory: bundle
+        run: |
+          sha256sum -c SHA256SUMS-python.txt
+          mkdir ../dist
+          mv ./*.whl ./*.tar.gz ../dist/
+          ls -l ../dist
+
+      - name: Publish with Trusted Publishing
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
+          skip-existing: false
